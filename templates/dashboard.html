@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Smart Irrigation Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 1.3rem;
+      font-weight: 600;
+      color: #38bdf8;
+      margin-bottom: 4px;
+      letter-spacing: 0.5px;
+    }
+
+    .subtitle {
+      text-align: center;
+      font-size: 0.75rem;
+      color: #64748b;
+      margin-bottom: 20px;
+    }
+
+    /* ---- Status cards grid ---- */
+    .cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .card {
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 16px 14px;
+      border: 1px solid #334155;
+    }
+
+    .card .label {
+      font-size: 0.7rem;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .card .value {
+      font-size: 1.8rem;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .card .unit {
+      font-size: 0.8rem;
+      color: #94a3b8;
+      margin-top: 3px;
+    }
+
+    .card.soil   .value { color: #4ade80; }
+    .card.temp   .value { color: #fb923c; }
+    .card.humid  .value { color: #38bdf8; }
+    .card.rain   .value { color: #a78bfa; }
+
+    /* ---- Pump status card (full width) ---- */
+    .pump-card {
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 18px 16px;
+      border: 1px solid #334155;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .pump-info .label {
+      font-size: 0.7rem;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 4px;
+    }
+
+    #pump-badge {
+      display: inline-block;
+      padding: 5px 18px;
+      border-radius: 20px;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+      transition: all 0.3s;
+    }
+
+    #pump-badge.ON  { background: #166534; color: #4ade80; border: 1.5px solid #4ade80; }
+    #pump-badge.OFF { background: #1e293b; color: #64748b; border: 1.5px solid #475569; }
+
+    .pump-controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      padding: 9px 18px;
+      border-radius: 10px;
+      border: none;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-on   { background: #166534; color: #4ade80; }
+    .btn-off  { background: #7f1d1d; color: #f87171; }
+    .btn-auto { background: #1e3a5f; color: #38bdf8; }
+
+    .btn:hover { opacity: 0.85; transform: scale(0.97); }
+
+    /* ---- Weather banner ---- */
+    .weather-banner {
+      background: #1e1b4b;
+      border: 1px solid #4338ca;
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      font-size: 0.82rem;
+      color: #a5b4fc;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .weather-icon { font-size: 1.4rem; }
+
+    /* ---- Charts ---- */
+    .chart-card {
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 16px;
+      border: 1px solid #334155;
+      margin-bottom: 16px;
+    }
+
+    .chart-title {
+      font-size: 0.78rem;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 12px;
+    }
+
+    canvas { width: 100% !important; }
+
+    /* ---- Last updated ---- */
+    #last-updated {
+      text-align: center;
+      font-size: 0.7rem;
+      color: #475569;
+      margin-top: 8px;
+      margin-bottom: 4px;
+    }
+
+    /* ---- Connection status dot ---- */
+    .status-dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #4ade80;
+      margin-right: 6px;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%,100% { opacity: 1; }
+      50%      { opacity: 0.4; }
+    }
+  </style>
+</head>
+<body>
+
+  <h1>🌱 Smart Irrigation</h1>
+  <p class="subtitle"><span class="status-dot"></span>Live monitoring · updates every 10s</p>
+
+  <!-- Sensor cards -->
+  <div class="cards">
+    <div class="card soil">
+      <div class="label">Soil Moisture</div>
+      <div class="value" id="soil">--</div>
+      <div class="unit">percent wet</div>
+    </div>
+    <div class="card temp">
+      <div class="label">Temperature</div>
+      <div class="value" id="temp">--</div>
+      <div class="unit">°C</div>
+    </div>
+    <div class="card humid">
+      <div class="label">Humidity</div>
+      <div class="value" id="humid">--</div>
+      <div class="unit">percent RH</div>
+    </div>
+    <div class="card rain">
+      <div class="label">Rain Chance</div>
+      <div class="value" id="rain">--</div>
+      <div class="unit">next 6 hours</div>
+    </div>
+  </div>
+
+  <!-- Pump status + controls -->
+  <div class="pump-card">
+    <div class="pump-info">
+      <div class="label">Water Pump</div>
+      <span id="pump-badge" class="OFF">OFF</span>
+    </div>
+    <div class="pump-controls">
+      <button class="btn btn-on"   onclick="controlPump('ON')">Force ON</button>
+      <button class="btn btn-off"  onclick="controlPump('OFF')">Force OFF</button>
+      <button class="btn btn-auto" onclick="controlPump('AUTO')">Auto</button>
+    </div>
+  </div>
+
+  <!-- Weather info banner -->
+  <div class="weather-banner" id="weather-banner" style="display:none">
+    <span class="weather-icon">🌧️</span>
+    <span id="weather-msg">Rain expected — irrigation paused automatically</span>
+  </div>
+
+  <!-- Soil moisture chart -->
+  <div class="chart-card">
+    <div class="chart-title">Soil moisture — last 100 readings</div>
+    <canvas id="soilChart" height="130"></canvas>
+  </div>
+
+  <!-- Temp & humidity chart -->
+  <div class="chart-card">
+    <div class="chart-title">Temperature & humidity</div>
+    <canvas id="tempChart" height="130"></canvas>
+  </div>
+
+  <p id="last-updated">Waiting for data...</p>
+
+  <script>
+    // ---- Chart setup ----
+    const chartDefaults = {
+      responsive: true,
+      animation: false,
+      plugins: { legend: { labels: { color: "#94a3b8", font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { color: "#475569", maxTicksLimit: 6, font: { size: 10 } }, grid: { color: "#1e293b" } },
+        y: { ticks: { color: "#475569", font: { size: 10 } },               grid: { color: "#334155" } }
+      }
+    };
+
+    const soilChart = new Chart(document.getElementById("soilChart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [{
+          label: "Soil %",
+          data: [],
+          borderColor: "#4ade80",
+          backgroundColor: "rgba(74,222,128,0.08)",
+          fill: true,
+          tension: 0.4,
+          pointRadius: 2
+        }]
+      },
+      options: { ...chartDefaults, scales: { ...chartDefaults.scales, y: { ...chartDefaults.scales.y, min: 0, max: 100 } } }
+    });
+
+    const tempChart = new Chart(document.getElementById("tempChart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "Temp °C",   data: [], borderColor: "#fb923c", backgroundColor: "transparent", tension: 0.4, pointRadius: 2 },
+          { label: "Humidity %", data: [], borderColor: "#38bdf8", backgroundColor: "transparent", tension: 0.4, pointRadius: 2 }
+        ]
+      },
+      options: chartDefaults
+    });
+
+    // ---- Fetch latest single reading ----
+    function fetchLatest() {
+      fetch("/latest")
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById("soil").textContent  = d.soil_percent ?? "--";
+          document.getElementById("temp").textContent  = d.temperature  ?? "--";
+          document.getElementById("humid").textContent = d.humidity     ?? "--";
+          document.getElementById("rain").textContent  = (d.rain_chance != null ? d.rain_chance.toFixed(0) + "%" : "--");
+
+          const badge = document.getElementById("pump-badge");
+          badge.textContent  = d.pump_status;
+          badge.className    = d.pump_status;
+
+          const banner = document.getElementById("weather-banner");
+          if (d.rain_chance >= 40) {
+            banner.style.display = "flex";
+            document.getElementById("weather-msg").textContent =
+              `Rain ${d.rain_chance.toFixed(0)}% likely — irrigation paused automatically`;
+          } else {
+            banner.style.display = "none";
+          }
+
+          document.getElementById("last-updated").textContent =
+            "Last updated: " + d.timestamp;
+        })
+        .catch(() => {
+          document.getElementById("last-updated").textContent = "Waiting for ESP32 data...";
+        });
+    }
+
+    // ---- Fetch history for charts ----
+    function fetchHistory() {
+      fetch("/readings")
+        .then(r => r.json())
+        .then(data => {
+          const labels = data.map(d => d.timestamp.slice(11, 16));  // HH:MM
+          soilChart.data.labels            = labels;
+          soilChart.data.datasets[0].data  = data.map(d => d.soil_percent);
+          soilChart.update();
+
+          tempChart.data.labels            = labels;
+          tempChart.data.datasets[0].data  = data.map(d => d.temperature);
+          tempChart.data.datasets[1].data  = data.map(d => d.humidity);
+          tempChart.update();
+        });
+    }
+
+    // ---- Manual pump control ----
+    function controlPump(action) {
+      fetch("/pump", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: action })
+      }).then(() => fetchLatest());
+    }
+
+    // ---- Auto refresh every 10 seconds ----
+    fetchLatest();
+    fetchHistory();
+    setInterval(fetchLatest,  10000);
+    setInterval(fetchHistory, 30000);
+  </script>
+</body>
+</html>
